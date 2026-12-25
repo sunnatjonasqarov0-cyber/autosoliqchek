@@ -21,9 +21,9 @@ object ChekManager {
     private const val KEY_LOGS = "chek_logs"
     private const val CHANNEL_ID = "autosoliq_channel"
 
-    // O'zbekiston fiskal chek havolalari (ofd.soliq.uz va ofd.uz)
+    // O'zbekiston fiskal chek havolalari (ofd.soliq.uz va ofd.uz, https bilan yoki unsiz)
     private val FISCAL_URL_REGEX = Regex(
-        """https?://(?:ofd\.soliq\.uz|ofd\.uz)/[^\s"'<>]+""",
+        """(?:https?://)?(?:www\.)?(?:ofd\.soliq\.uz|ofd\.uz)/[^\s"'<>]+""",
         RegexOption.IGNORE_CASE
     )
 
@@ -38,7 +38,16 @@ object ChekManager {
 
         val matches = FISCAL_URL_REGEX
             .findAll(rawText)
-            .map { it.value.trimEnd('.', ',', ')', ';', ']') }
+            .map { match ->
+                val cleaned = match.value.trimEnd('.', ',', ')', ';', ']')
+                if (cleaned.startsWith("http://", ignoreCase = true) ||
+                    cleaned.startsWith("https://", ignoreCase = true)
+                ) {
+                    cleaned
+                } else {
+                    "https://$cleaned"
+                }
+            }
             .distinct()
             .toList()
 

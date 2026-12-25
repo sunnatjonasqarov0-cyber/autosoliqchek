@@ -3,6 +3,14 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <!-- Skrinshot va saqlangan QR-kod rasmlarini avtomatik o'qish uchun -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <!-- Android 11+ da Soliq ilovasini aniqlash uchun -->
     <queries>
@@ -26,11 +34,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Boshqa ilovalardan Ulashish (Share) orqali chek havolasini qabul qilish -->
+            <!-- Matnli havolani "Ulashish" (Share) orqali qabul qilish -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- QR-kod rasmini yoki skrinshotni "Ulashish" (Share) orqali qabul qilish -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
@@ -45,7 +60,7 @@
             </intent-filter>
         </service>
 
-        <!-- 2-kanal: Taksi va marketpleys ilovalari ekranidagi chek havolasini o'qish -->
+        <!-- 2-kanal: Ilovalar ekranidagi chek havolasini o'qish -->
         <service
             android:name=".ChekAccessibilityService"
             android:exported="true"
@@ -58,6 +73,12 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- 3-kanal: Skrinshot va yangi QR rasmlarni avtomatik skanerlash -->
+        <service
+            android:name=".ScreenshotQrService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     </application>
 </manifest>

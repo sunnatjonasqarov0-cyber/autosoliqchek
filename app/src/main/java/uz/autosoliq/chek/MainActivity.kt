@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -24,6 +25,32 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusTextView: TextView
     private lateinit var logsTextView: TextView
     private lateinit var manualInput: EditText
+    private lateinit var qrWatcherButton: Button
+
+    private val pickImageLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scanAndNotify(uri, "Galereya QR")
+        }
+    }
+
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it } || hasMediaReadPermission()
+        if (granted) {
+            ScreenshotQrService.start(this)
+            Toast.makeText(this, "Skrinshot QR kuzatuvchisi yoqildi", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                this,
+                "Avtomatik skrinshot kuzatish uchun rasmlarga ruxsat bering",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        refreshUi()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,8 +78,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "AutoSoliqChek"
-            textSize = 22f
+            text = "AutoSoliqChek v2 (QR + Havola)"
+            textSize = 21f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F766E"))
             setPadding(0, 0, 0, 12)
@@ -65,6 +92,15 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#F1F5F9"))
         }
         root.addView(statusTextView)
+
+        qrWatcherButton = createActionButton("QR Skrinshot kuzatuvchisini YOQISH") {
+            toggleQrWatcher()
+        }
+        root.addView(qrWatcherButton)
+
+        root.addView(createActionButton("Galereyadan QR chek rasmini tanlash") {
+            pickImageLauncher.launch("image/*")
+        })
 
         root.addView(createActionButton("1. Bildirishnomalarga ruxsat (SMS / Yandex / WB)") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -83,10 +119,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         val manualLabel = TextView(this).apply {
-            text = "Qo'lda tekshirish (havolani joylang):"
+            text = "Qo'lda havola tekshirish:"
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 28, 0, 8)
+            setPadding(0, 24, 0, 8)
         }
         root.addView(manualLabel)
 
@@ -96,7 +132,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(manualInput)
 
-        root.addView(createActionButton("Soliq ilovasiga yuborish") {
+        root.addView(createActionButton("Havolani Soliq ilovasiga yuborish") {
             val text = manualInput.text?.toString()
             val ok = ChekManager.processText(this, text, "Qo'lda", forceResend = true)
             if (ok) {
@@ -118,7 +154,7 @@ class MainActivity : AppCompatActivity() {
             text = "Yuborilgan cheklar tarixi:"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 28, 0, 8)
+            setPadding(0, 24, 0, 8)
         }
         root.addView(historyLabel)
 
@@ -132,6 +168,59 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
     }
 
+    private fun toggleQrWatcher() {
+        if (ScreenshotQrService.isRunning) {
+            ScreenshotQrService.stop(this)
+            Toast.makeText(this, "Skrinshot QR kuzatuvchisi o'chirildi", Toast.LENGTH_SHORT).show()
+            refreshUi()
+            return
+        }
+
+        if (hasMediaReadPermission()) {
+            ScreenshotQrService.start(this)
+            Toast.makeText(this, "Skrinshot QR kuzatuvchisi yoqildi", Toast.LENGTH_SHORT).show()
+            refreshUi()
+        } else {
+            val perms = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                perms.add(Manifest.permission.READ_MEDIA_IMAGES)
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            mediaPermissionLauncher.launch(perms.toTypedArray())
+        }
+    }
+
+    private fun hasMediaReadPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun scanAndNotify(uri: Uri, sourceLabel: String) {
+        Toast.makeText(this, "QR-kod tekshirilmoqda...", Toast.LENGTH_SHORT).show()
+        QrScannerHelper.scanImageUri(
+            context = this,
+            uri = uri,
+            sourceLabel = sourceLabel,
+            forceResend = true
+        ) { found, error ->
+            runOnUiThread {
+                when {
+                    error != null -> Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                    found -> Toast.makeText(this, "QR chek Soliq ilovasiga yuborildi!", Toast.LENGTH_SHORT).show()
+                    else -> Toast.makeText(this, "Rasmda ofd.soliq.uz QR-kodi topilmadi", Toast.LENGTH_LONG).show()
+                }
+                refreshUi()
+            }
+        }
+    }
+
     private fun createActionButton(label: String, onClick: () -> Unit): Button {
         return Button(this).apply {
             text = label
@@ -140,7 +229,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            params.topMargin = 16
+            params.topMargin = 14
             layoutParams = params
             setOnClickListener { onClick() }
         }
@@ -164,13 +253,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshUi() {
+        val qrActive = if (ScreenshotQrService.isRunning) "FAOL" else "O'CHIRILGAN"
         val notif = if (isNotificationListenerEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val access = if (isAccessibilityEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val overlay = if (isOverlayEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val count = ChekManager.getCount(this)
 
+        qrWatcherButton.text = if (ScreenshotQrService.isRunning) {
+            "QR Skrinshot kuzatuvchisini O'CHIRISH"
+        } else {
+            "QR Skrinshot kuzatuvchisini YOQISH"
+        }
+
         statusTextView.text = buildString {
             append("Holat:\n")
+            append("- Skrinshot QR kuzatuvchisi: $qrActive\n")
             append("- Bildirishnoma kuzatuvchisi: $notif\n")
             append("- Ekran kuzatuvchisi: $access\n")
             append("- Fonda ochish (Overlay): $overlay\n")
@@ -181,15 +278,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingShare(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            val sent = ChekManager.processText(this, sharedText, "Share", forceResend = true)
-            if (sent) {
-                Toast.makeText(this, "Chek Soliq ilovasiga yuborildi", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Matnda ofd.soliq.uz havolasi topilmadi", Toast.LENGTH_SHORT).show()
+        if (intent?.action != Intent.ACTION_SEND) return
+        val mime = intent.type ?: return
+
+        when {
+            mime == "text/plain" -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val sent = ChekManager.processText(this, sharedText, "Share", forceResend = true)
+                if (sent) {
+                    Toast.makeText(this, "Chek Soliq ilovasiga yuborildi", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Matnda ofd.soliq.uz havolasi topilmadi", Toast.LENGTH_SHORT).show()
+                }
+                refreshUi()
             }
-            refreshUi()
+
+            mime.startsWith("image/") -> {
+                val imageUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (imageUri != null) {
+                    scanAndNotify(imageUri, "Share QR")
+                }
+            }
         }
     }
 
