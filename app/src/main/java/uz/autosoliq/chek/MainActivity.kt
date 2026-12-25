@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logsTextView: TextView
     private lateinit var manualInput: EditText
     private lateinit var qrWatcherButton: Button
+    private lateinit var autoTapButton: Button
 
     private val pickImageLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -78,8 +79,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "AutoSoliqChek v2 (QR + Havola)"
-            textSize = 21f
+            text = "AutoSoliqChek v3 (To'g'ridan-to'g'ri Soliq)"
+            textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F766E"))
             setPadding(0, 0, 0, 12)
@@ -97,6 +98,20 @@ class MainActivity : AppCompatActivity() {
             toggleQrWatcher()
         }
         root.addView(qrWatcherButton)
+
+        autoTapButton = createActionButton("Soliq ichida QR -> Galereya avto-bosish: YOQILGAN") {
+            val next = !ChekManager.isAutoTapEnabled(this)
+            ChekManager.setAutoTapEnabled(this, next)
+            refreshUi()
+        }
+        root.addView(autoTapButton)
+
+        root.addView(createActionButton("Soliq ilovasini sinab ochish (QR -> Galereya)") {
+            val opened = ChekManager.openSoliqDirectly(this, armAutoAssist = true)
+            if (!opened) {
+                Toast.makeText(this, "Telefonda Soliq ilovasi topilmadi", Toast.LENGTH_LONG).show()
+            }
+        })
 
         root.addView(createActionButton("Galereyadan QR chek rasmini tanlash") {
             pickImageLauncher.launch("image/*")
@@ -132,12 +147,11 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(manualInput)
 
-        root.addView(createActionButton("Havolani Soliq ilovasiga yuborish") {
+        root.addView(createActionButton("Soliq ilovasini ochish (havola bilan)") {
             val text = manualInput.text?.toString()
             val ok = ChekManager.processText(this, text, "Qo'lda", forceResend = true)
             if (ok) {
                 manualInput.setText("")
-                Toast.makeText(this, "Chek Soliq ilovasiga yuborildi", Toast.LENGTH_SHORT).show()
                 refreshUi()
             } else {
                 Toast.makeText(this, "Matnda ofd.soliq.uz havolasi topilmadi", Toast.LENGTH_SHORT).show()
@@ -151,7 +165,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         val historyLabel = TextView(this).apply {
-            text = "Yuborilgan cheklar tarixi:"
+            text = "Aniqlangan cheklar tarixi:"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 24, 0, 8)
@@ -213,8 +227,16 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 when {
                     error != null -> Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-                    found -> Toast.makeText(this, "QR chek Soliq ilovasiga yuborildi!", Toast.LENGTH_SHORT).show()
-                    else -> Toast.makeText(this, "Rasmda ofd.soliq.uz QR-kodi topilmadi", Toast.LENGTH_LONG).show()
+                    found -> Toast.makeText(
+                        this,
+                        "QR aniqlandi! Soliq ilovasi ochilmoqda...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    else -> Toast.makeText(
+                        this,
+                        "Rasmda ofd.soliq.uz QR-kodi topilmadi",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
                 refreshUi()
             }
@@ -253,7 +275,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshUi() {
+        val soliqApp = SoliqAppFinder.findSoliqApp(this)
+        val soliqStatus = if (soliqApp != null) {
+            "${soliqApp.label} (${soliqApp.packageName})"
+        } else {
+            "TOPILMADI"
+        }
+
         val qrActive = if (ScreenshotQrService.isRunning) "FAOL" else "O'CHIRILGAN"
+        val autoTap = if (ChekManager.isAutoTapEnabled(this)) "YOQILGAN" else "O'CHIRILGAN"
         val notif = if (isNotificationListenerEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val access = if (isAccessibilityEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val overlay = if (isOverlayEnabled()) "YOQILGAN" else "O'CHIRILGAN"
@@ -265,13 +295,17 @@ class MainActivity : AppCompatActivity() {
             "QR Skrinshot kuzatuvchisini YOQISH"
         }
 
+        autoTapButton.text = "Soliq ichida QR -> Galereya avto-bosish: $autoTap"
+
         statusTextView.text = buildString {
-            append("Holat:\n")
+            append("Holat (v3):\n")
+            append("- Soliq ilovasi: $soliqStatus\n")
             append("- Skrinshot QR kuzatuvchisi: $qrActive\n")
+            append("- Soliq avto-bosish: $autoTap\n")
             append("- Bildirishnoma kuzatuvchisi: $notif\n")
             append("- Ekran kuzatuvchisi: $access\n")
             append("- Fonda ochish (Overlay): $overlay\n")
-            append("- Yuborilgan cheklar soni: $count")
+            append("- Aniqlangan cheklar soni: $count")
         }
 
         logsTextView.text = ChekManager.getLogs(this)
@@ -285,9 +319,7 @@ class MainActivity : AppCompatActivity() {
             mime == "text/plain" -> {
                 val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                 val sent = ChekManager.processText(this, sharedText, "Share", forceResend = true)
-                if (sent) {
-                    Toast.makeText(this, "Chek Soliq ilovasiga yuborildi", Toast.LENGTH_SHORT).show()
-                } else {
+                if (!sent) {
                     Toast.makeText(this, "Matnda ofd.soliq.uz havolasi topilmadi", Toast.LENGTH_SHORT).show()
                 }
                 refreshUi()

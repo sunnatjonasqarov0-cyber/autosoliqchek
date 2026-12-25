@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AutoSoliqChek</string>
-    <string name="accessibility_service_description">Yandex Go, Fasten, Wildberries va boshqa ilovalardagi ofd.soliq.uz chek havolalarini avtomatik aniqlab Soliq ilovasiga yuboradi.</string>
+    <string name="accessibility_service_description">Taksi va marketpleys cheklaridagi ofd.soliq.uz havolalarini aniqlab, Soliq ilovasida QR-skaner va Galereya bo'limini ochishga yordam beradi.</string>
 </resources>

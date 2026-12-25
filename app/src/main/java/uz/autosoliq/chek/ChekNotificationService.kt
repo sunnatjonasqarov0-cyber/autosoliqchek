@@ -10,7 +10,7 @@ class ChekNotificationService : NotificationListenerService() {
         sbn ?: return
         val pkg = sbn.packageName ?: return
 
-        if (pkg == packageName || pkg == ChekManager.SOLIQ_PACKAGE) return
+        if (pkg == packageName || pkg.contains("soliq", ignoreCase = true)) return
 
         val extras = sbn.notification.extras ?: return
         val parts = mutableListOf<String>()

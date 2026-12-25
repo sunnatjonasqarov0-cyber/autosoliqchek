@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <!-- Telefonda o'rnatilgan Soliq ilovasining aniq paket nomini topish uchun -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Skrinshot va saqlangan QR-kod rasmlarini avtomatik o'qish uchun -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -12,9 +18,10 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
-    <!-- Android 11+ da Soliq ilovasini aniqlash uchun -->
     <queries>
         <package android:name="uz.soliq.mobile" />
+        <package android:name="uz.soliq.soliqservis" />
+        <package android:name="uz.soliq.my" />
     </queries>
 
     <application
@@ -34,14 +41,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Matnli havolani "Ulashish" (Share) orqali qabul qilish -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- QR-kod rasmini yoki skrinshotni "Ulashish" (Share) orqali qabul qilish -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -49,7 +54,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 1-kanal: Bildirishnomalar va SMS larni fonda kuzatish -->
         <service
             android:name=".ChekNotificationService"
             android:exported="true"
@@ -60,7 +64,6 @@
             </intent-filter>
         </service>
 
-        <!-- 2-kanal: Ilovalar ekranidagi chek havolasini o'qish -->
         <service
             android:name=".ChekAccessibilityService"
             android:exported="true"
@@ -74,7 +77,6 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- 3-kanal: Skrinshot va yangi QR rasmlarni avtomatik skanerlash -->
         <service
             android:name=".ScreenshotQrService"
             android:exported="false"

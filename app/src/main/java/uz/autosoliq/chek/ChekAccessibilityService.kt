@@ -8,22 +8,104 @@ class ChekAccessibilityService : AccessibilityService() {
 
     private var lastScanTime = 0L
 
+    private val qrKeywords = listOf(
+        "qr", "skaner", "сканер", "scan", "chekni ro'yxatdan", "сканировать", "chek"
+    )
+
+    private val galleryKeywords = listOf(
+        "galereya", "галерея", "gallery", "rasm", "фото", "photo", "image", "pick"
+    )
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) return
 
-        if (pkg == packageName || pkg == ChekManager.SOLIQ_PACKAGE) return
+        val rootNode = rootInActiveWindow ?: return
 
+        // 1-vazifa: Agar Soliq ilovasi ochilgan va AutoAssist faol bo'lsa, QR -> Galereya tugmalarini bosish
+        if (SoliqAutoAssist.isActiveFor(pkg)) {
+            handleSoliqAutoAssist(rootNode)
+            return
+        }
+
+        // Soliq ilovasining o'zidan ofd havolalarini qayta skanerlamaymiz
+        if (pkg.contains("soliq", ignoreCase = true)) return
+
+        // 2-vazifa: Taksi/marketpleys ilovalaridagi matnli ofd.soliq.uz havolalarini o'qish
         val now = System.currentTimeMillis()
         if (now - lastScanTime < 700L) return
         lastScanTime = now
 
-        val rootNode = rootInActiveWindow ?: return
         val foundText = StringBuilder()
         collectFiscalLinks(rootNode, foundText, depth = 0)
 
         if (foundText.isNotEmpty()) {
             ChekManager.processText(applicationContext, foundText.toString(), pkg)
+        }
+    }
+
+    private fun handleSoliqAutoAssist(root: AccessibilityNodeInfo) {
+        if (!SoliqAutoAssist.canPerformClickNow()) return
+
+        when (SoliqAutoAssist.stage) {
+            SoliqAutoAssist.STAGE_FIND_QR -> {
+                val target = findClickableByKeywords(root, qrKeywords, depth = 0)
+                if (target != null && performSafeClick(target)) {
+                    SoliqAutoAssist.advanceToGalleryStage()
+                }
+            }
+
+            SoliqAutoAssist.STAGE_FIND_GALLERY -> {
+                val target = findClickableByKeywords(root, galleryKeywords, depth = 0)
+                if (target != null && performSafeClick(target)) {
+                    SoliqAutoAssist.reset()
+                }
+            }
+        }
+    }
+
+    private fun findClickableByKeywords(
+        node: AccessibilityNodeInfo?,
+        keywords: List<String>,
+        depth: Int
+    ): AccessibilityNodeInfo? {
+        if (node == null || depth > 25) return null
+
+        val combined = listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString(),
+            node.viewIdResourceName
+        ).joinToString(" ").lowercase()
+
+        if (combined.isNotBlank() && keywords.any { combined.contains(it) }) {
+            val clickable = findClickableAncestor(node)
+            if (clickable != null) return clickable
+        }
+
+        for (i in 0 until node.childCount) {
+            val found = findClickableByKeywords(node.getChild(i), keywords, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun findClickableAncestor(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        var current = node
+        var steps = 0
+        while (current != null && steps < 5) {
+            if (current.isClickable && current.isEnabled) return current
+            current = current.parent
+            steps++
+        }
+        return null
+    }
+
+    private fun performSafeClick(node: AccessibilityNodeInfo): Boolean {
+        return try {
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -50,6 +132,6 @@ class ChekAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        // Servis to'xtatilganda qo'shimcha amal shart emas
+        SoliqAutoAssist.reset()
     }
 }

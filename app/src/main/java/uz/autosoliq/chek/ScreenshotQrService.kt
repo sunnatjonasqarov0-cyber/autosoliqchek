@@ -90,8 +90,8 @@ class ScreenshotQrService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("AutoSoliqChek QR kuzatuvchisi faol")
-            .setContentText("Chekni skrinshot qilsangiz, QR-kod avtomatik Soliqqa yuboriladi")
+            .setContentTitle("AutoSoliqChek v3 QR kuzatuvchisi faol")
+            .setContentText("Chekni skrinshot qilsangiz, Soliq ilovasi avtomatik ochiladi")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .build()
@@ -111,7 +111,6 @@ class ScreenshotQrService : Service() {
         val observer = object : ContentObserver(mainHandler) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 super.onChange(selfChange, uri)
-                // Rasm diskka to'liq yozilib bo'lishi uchun 900 ms kutamiz
                 mainHandler.removeCallbacks(scanRunnable)
                 mainHandler.postDelayed(scanRunnable, 900L)
             }
@@ -158,13 +157,11 @@ class ScreenshotQrService : Service() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val pendingIdx = cursor.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
                     if (pendingIdx >= 0 && cursor.getInt(pendingIdx) == 1) {
-                        // Hali yozilmoqda — 1 soniyadan keyin qayta tekshiramiz
                         mainHandler.postDelayed(scanRunnable, 1000L)
                         return
                     }
                 }
 
-                // Faqat so'nggi 25 soniyada olingan yangi skrinshot/rasmlarni tekshiramiz
                 val nowSec = System.currentTimeMillis() / 1000L
                 if (nowSec - dateAddedSec > 25L) return
 
@@ -189,7 +186,7 @@ class ScreenshotQrService : Service() {
         } catch (_: SecurityException) {
             // Galereya ruxsati berilmagan
         } catch (_: Exception) {
-            // Boshqa kutilmagan xato
+            // Kutilmagan xatolik
         }
     }
 }
