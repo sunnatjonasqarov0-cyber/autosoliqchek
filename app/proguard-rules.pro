@@ -1,0 +1,1 @@
+# AutoSoliqChek ProGuard rules
