@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,9 +23,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var statusTextView: TextView
     private lateinit var logsTextView: TextView
-    private lateinit var manualInput: EditText
     private lateinit var qrWatcherButton: Button
-    private lateinit var autoTapButton: Button
+    private lateinit var autoRunModeButton: Button
 
     private val pickImageLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -79,8 +77,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "AutoSoliqChek v3 (To'g'ridan-to'g'ri Soliq)"
-            textSize = 20f
+            text = "AutoSoliqChek v4 (3-nuqtali avto-bosish)"
+            textSize = 19f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F766E"))
             setPadding(0, 0, 0, 12)
@@ -94,26 +92,42 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(statusTextView)
 
+        root.addView(createActionButton("A. Soliq tugmalarini o'rgatish (3 ta nuqta)") {
+            if (!isOverlayEnabled()) {
+                Toast.makeText(this, "Avval 3. Overlay ruxsatini yoqing", Toast.LENGTH_LONG).show()
+                return@createActionButton
+            }
+            val ok = ChekManager.launchSoliqForCalibration(this)
+            if (!ok) {
+                Toast.makeText(this, "Telefonda Soliq ilovasi topilmadi", Toast.LENGTH_LONG).show()
+            }
+        })
+
+        root.addView(createActionButton("B. 3 ta nuqtani hozir sinab ko'rish") {
+            if (!CalibrationStore.isCalibrated(this)) {
+                Toast.makeText(this, "Avval A tugma orqali 3 ta nuqtani belgilang", Toast.LENGTH_LONG).show()
+                return@createActionButton
+            }
+            if (!isAccessibilityEnabled()) {
+                Toast.makeText(this, "Avval 2. Ekran kuzatuvchisini (Accessibility) yoqing", Toast.LENGTH_LONG).show()
+                return@createActionButton
+            }
+            ChekManager.launchSoliqAndRunTest(this)
+        })
+
+        autoRunModeButton = createActionButton("Rejim: Suzuvchi tugma orqali (PIN bo'lsa qulay)") {
+            val next = !CalibrationStore.isAutoRunWithoutButton(this)
+            CalibrationStore.setAutoRunWithoutButton(this, next)
+            refreshUi()
+        }
+        root.addView(autoRunModeButton)
+
         qrWatcherButton = createActionButton("QR Skrinshot kuzatuvchisini YOQISH") {
             toggleQrWatcher()
         }
         root.addView(qrWatcherButton)
 
-        autoTapButton = createActionButton("Soliq ichida QR -> Galereya avto-bosish: YOQILGAN") {
-            val next = !ChekManager.isAutoTapEnabled(this)
-            ChekManager.setAutoTapEnabled(this, next)
-            refreshUi()
-        }
-        root.addView(autoTapButton)
-
-        root.addView(createActionButton("Soliq ilovasini sinab ochish (QR -> Galereya)") {
-            val opened = ChekManager.openSoliqDirectly(this, armAutoAssist = true)
-            if (!opened) {
-                Toast.makeText(this, "Telefonda Soliq ilovasi topilmadi", Toast.LENGTH_LONG).show()
-            }
-        })
-
-        root.addView(createActionButton("Galereyadan QR chek rasmini tanlash") {
+        root.addView(createActionButton("Galereyadan QR chek rasmini tekshirish") {
             pickImageLauncher.launch("image/*")
         })
 
@@ -125,7 +139,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
 
-        root.addView(createActionButton("3. Fonda Soliqni ochish ruxsati (Overlay)") {
+        root.addView(createActionButton("3. Fonda ochish va nishon ruxsati (Overlay)") {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
@@ -133,35 +147,12 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         })
 
-        val manualLabel = TextView(this).apply {
-            text = "Qo'lda havola tekshirish:"
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 24, 0, 8)
-        }
-        root.addView(manualLabel)
-
-        manualInput = EditText(this).apply {
-            hint = "https://ofd.soliq.uz/epi?..."
-            maxLines = 2
-        }
-        root.addView(manualInput)
-
-        root.addView(createActionButton("Soliq ilovasini ochish (havola bilan)") {
-            val text = manualInput.text?.toString()
-            val ok = ChekManager.processText(this, text, "Qo'lda", forceResend = true)
-            if (ok) {
-                manualInput.setText("")
-                refreshUi()
-            } else {
-                Toast.makeText(this, "Matnda ofd.soliq.uz havolasi topilmadi", Toast.LENGTH_SHORT).show()
-            }
-        })
-
-        root.addView(createActionButton("Tarixni tozalash") {
+        root.addView(createActionButton("Tarix va nuqtalarni tozalash") {
             ChekManager.clearLogs(this)
+            CalibrationStore.clearCalibration(this)
+            OverlayController.hideAll(this)
             refreshUi()
-            Toast.makeText(this, "Tarix tozalandi", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Tozalandi", Toast.LENGTH_SHORT).show()
         })
 
         val historyLabel = TextView(this).apply {
@@ -282,8 +273,10 @@ class MainActivity : AppCompatActivity() {
             "TOPILMADI"
         }
 
+        val calibrated = if (CalibrationStore.isCalibrated(this)) "SOZLANGAN (3/3)" else "SOZLANMAGAN"
+        val autoRun = CalibrationStore.isAutoRunWithoutButton(this)
+        val modeLabel = if (autoRun) "Tugmasiz avto (2.5 soniya kutib)" else "Suzuvchi tugma (PIN bo'lsa)"
         val qrActive = if (ScreenshotQrService.isRunning) "FAOL" else "O'CHIRILGAN"
-        val autoTap = if (ChekManager.isAutoTapEnabled(this)) "YOQILGAN" else "O'CHIRILGAN"
         val notif = if (isNotificationListenerEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val access = if (isAccessibilityEnabled()) "YOQILGAN" else "O'CHIRILGAN"
         val overlay = if (isOverlayEnabled()) "YOQILGAN" else "O'CHIRILGAN"
@@ -295,16 +288,16 @@ class MainActivity : AppCompatActivity() {
             "QR Skrinshot kuzatuvchisini YOQISH"
         }
 
-        autoTapButton.text = "Soliq ichida QR -> Galereya avto-bosish: $autoTap"
+        autoRunModeButton.text = "Bosish rejimi: $modeLabel"
 
         statusTextView.text = buildString {
-            append("Holat (v3):\n")
+            append("Holat (v4):\n")
             append("- Soliq ilovasi: $soliqStatus\n")
+            append("- 3 ta nuqta (QR->Gal->Rasm): $calibrated\n")
             append("- Skrinshot QR kuzatuvchisi: $qrActive\n")
-            append("- Soliq avto-bosish: $autoTap\n")
             append("- Bildirishnoma kuzatuvchisi: $notif\n")
             append("- Ekran kuzatuvchisi: $access\n")
-            append("- Fonda ochish (Overlay): $overlay\n")
+            append("- Overlay ruxsati: $overlay\n")
             append("- Aniqlangan cheklar soni: $count")
         }
 

@@ -90,8 +90,8 @@ class ScreenshotQrService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("AutoSoliqChek v3 QR kuzatuvchisi faol")
-            .setContentText("Chekni skrinshot qilsangiz, Soliq ilovasi avtomatik ochiladi")
+            .setContentTitle("AutoSoliqChek v4 faol")
+            .setContentText("Chekni skrinshot qilsangiz, Soliq ilovasi ochiladi")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .build()
@@ -184,9 +184,7 @@ class ScreenshotQrService : Service() {
                 )
             }
         } catch (_: SecurityException) {
-            // Galereya ruxsati berilmagan
         } catch (_: Exception) {
-            // Kutilmagan xatolik
         }
     }
 }

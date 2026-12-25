@@ -7,7 +7,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -23,25 +22,14 @@ object ChekManager {
     private const val PREFS_NAME = "autosoliq_prefs"
     private const val KEY_SENT_URLS = "sent_urls"
     private const val KEY_LOGS = "chek_logs"
-    private const val KEY_AUTO_TAP = "auto_tap_soliq"
     private const val CHANNEL_ID = "autosoliq_channel"
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val FISCAL_URL_REGEX = Regex(
         """(?:https?://)?(?:www\.)?(?:ofd\.soliq\.uz|ofd\.uz)/[^\s"'<>]+""",
         RegexOption.IGNORE_CASE
     )
-
-    fun isAutoTapEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_AUTO_TAP, true)
-    }
-
-    fun setAutoTapEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_AUTO_TAP, enabled)
-            .apply()
-    }
 
     @Synchronized
     fun processText(
@@ -124,22 +112,33 @@ object ChekManager {
             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cb.setPrimaryClip(ClipData.newPlainText("Soliq Chek", url))
         } catch (_: Exception) {
-            // Fon rejimida clipboard cheklangan bo'lsa e'tiborsiz qoldiramiz
         }
     }
 
-    fun openSoliqDirectly(context: Context, armAutoAssist: Boolean): Boolean {
+    fun launchSoliqForCalibration(context: Context): Boolean {
         val soliqApp = SoliqAppFinder.findSoliqApp(context) ?: return false
         val launchIntent = context.packageManager.getLaunchIntentForPackage(soliqApp.packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         } ?: return false
 
-        if (armAutoAssist && isAutoTapEnabled(context)) {
-            SoliqAutoAssist.arm(soliqApp.packageName)
+        return try {
+            context.startActivity(launchIntent)
+            OverlayController.startCalibrationOverlay(context)
+            true
+        } catch (_: Exception) {
+            false
         }
+    }
+
+    fun launchSoliqAndRunTest(context: Context): Boolean {
+        val soliqApp = SoliqAppFinder.findSoliqApp(context) ?: return false
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(soliqApp.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } ?: return false
 
         return try {
             context.startActivity(launchIntent)
+            scheduleTapAssist(context.applicationContext)
             true
         } catch (_: Exception) {
             false
@@ -147,61 +146,55 @@ object ChekManager {
     }
 
     fun dispatchToSoliq(context: Context, fiscalUrl: String, sourceApp: String) {
-        copyToClipboard(context, fiscalUrl)
+        val appCtx = context.applicationContext
+        copyToClipboard(appCtx, fiscalUrl)
 
-        val soliqApp = SoliqAppFinder.findSoliqApp(context)
+        val soliqApp = SoliqAppFinder.findSoliqApp(appCtx)
         if (soliqApp == null) {
-            showToast(context, "Telefonda Soliq ilovasi topilmadi")
+            showToast(appCtx, "Telefonda Soliq ilovasi topilmadi")
             return
         }
 
-        // 1-urinish: Soliq ilovasining o'zi ofd.soliq.uz havolasini to'g'ridan-to'g'ri qabul qilsa
-        val directUrlIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fiscalUrl)).apply {
-            setPackage(soliqApp.packageName)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-        val targetIntent: Intent
-        val usesDirectLaunch: Boolean
-
-        if (directUrlIntent.resolveActivity(context.packageManager) != null) {
-            targetIntent = directUrlIntent
-            usesDirectLaunch = false
-        } else {
-            // Brauzerni EMAS, to'g'ridan-to'g'ri Soliq ilovasining o'zini ochamiz!
-            targetIntent = context.packageManager.getLaunchIntentForPackage(soliqApp.packageName)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            } ?: return
-            usesDirectLaunch = true
-        }
-
-        if (usesDirectLaunch && isAutoTapEnabled(context)) {
-            SoliqAutoAssist.arm(soliqApp.packageName)
-        }
+        val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(soliqApp.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } ?: return
 
         val canLaunchFromBackground = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            Settings.canDrawOverlays(context)
+            Settings.canDrawOverlays(appCtx)
 
         if (canLaunchFromBackground) {
             try {
-                context.startActivity(targetIntent)
-                if (usesDirectLaunch) {
-                    showToast(
-                        context,
-                        "Chek aniqlandi! Soliq -> QR skaner -> Galereyadan so'nggi skrinshotni tanlang"
-                    )
-                }
+                appCtx.startActivity(launchIntent)
+                scheduleTapAssist(appCtx)
                 return
             } catch (_: Exception) {
-                // Tizim fon ochishni bloklasa, bildirishnoma chiqaramiz
             }
         }
 
-        showQuickSendNotification(context, fiscalUrl, sourceApp, targetIntent, usesDirectLaunch)
+        showQuickSendNotification(appCtx, fiscalUrl, sourceApp, launchIntent)
+    }
+
+    private fun scheduleTapAssist(appCtx: Context) {
+        if (!CalibrationStore.isCalibrated(appCtx)) {
+            showToast(appCtx, "Chek aniqlandi! Avto-bosish uchun ilovada 3 ta nuqtani sozlang.")
+            return
+        }
+
+        if (CalibrationStore.isAutoRunWithoutButton(appCtx)) {
+            showToast(appCtx, "Chek aniqlandi! 2.5 soniyadan so'ng QR -> Galereya bosiladi...")
+            mainHandler.postDelayed({
+                ChekAccessibilityService.triggerCalibratedSequence(appCtx)
+            }, 2500L)
+        } else {
+            // PIN/barmoq izi bo'lsa foydalanuvchi ochib olgach, 1 marta yashil tugmani bosadi
+            mainHandler.postDelayed({
+                OverlayController.showFloatingRunButton(appCtx)
+            }, 600L)
+        }
     }
 
     private fun showToast(context: Context, msg: String) {
-        Handler(Looper.getMainLooper()).post {
+        mainHandler.post {
             Toast.makeText(context.applicationContext, msg, Toast.LENGTH_LONG).show()
         }
     }
@@ -210,8 +203,7 @@ object ChekManager {
         context: Context,
         fiscalUrl: String,
         sourceApp: String,
-        targetIntent: Intent,
-        usesDirectLaunch: Boolean
+        targetIntent: Intent
     ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -231,17 +223,10 @@ object ChekManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val bodyText = if (usesDirectLaunch) {
-            "Soliq ilovasini ochib, QR -> Galereyadan so'nggi skrinshotni tanlang"
-        } else {
-            "Soliq ilovasiga yuborish uchun bosing"
-        }
-
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_send)
             .setContentTitle("Yangi chek topildi ($sourceApp)")
-            .setContentText(bodyText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setContentText("Soliq ilovasini ochish uchun bosing")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

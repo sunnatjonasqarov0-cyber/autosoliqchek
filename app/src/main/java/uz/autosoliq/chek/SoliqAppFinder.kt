@@ -19,7 +19,6 @@ object SoliqAppFinder {
     fun findSoliqApp(context: Context): SoliqAppInfo? {
         val pm = context.packageManager
 
-        // 1. Avval ma'lum paket nomlarini tekshiramiz
         for (pkg in KNOWN_PACKAGES) {
             val launch = pm.getLaunchIntentForPackage(pkg)
             if (launch != null) {
@@ -32,7 +31,6 @@ object SoliqAppFinder {
             }
         }
 
-        // 2. Aks holda o'rnatilgan ilovalar orasidan nomi yoki paketida "soliq" borini topamiz
         val candidates = mutableListOf<SoliqAppInfo>()
         try {
             val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
@@ -47,9 +45,7 @@ object SoliqAppFinder {
                     ""
                 }
 
-                val matchPkg = pkg.contains("soliq", ignoreCase = true)
-                val matchLabel = label.contains("soliq", ignoreCase = true)
-                if (matchPkg || matchLabel) {
+                if (pkg.contains("soliq", ignoreCase = true) || label.contains("soliq", ignoreCase = true)) {
                     candidates.add(SoliqAppInfo(pkg, label.ifBlank { pkg }))
                 }
             }
@@ -59,7 +55,6 @@ object SoliqAppFinder {
 
         if (candidates.isEmpty()) return null
 
-        // Eng aniq "Soliq" nomli ilovani birinchi o'ringa qo'yamiz
         return candidates.minByOrNull { info ->
             when {
                 info.label.equals("Soliq", ignoreCase = true) -> 0
